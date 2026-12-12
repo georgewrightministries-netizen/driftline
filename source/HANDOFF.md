@@ -10,7 +10,7 @@ The unversioned baseline was last verified at the root-level `Driftline.html` du
 2. Copy the preceding playable file to the next sequential version. The next release after v0.014 is v0.015. Apply only the approved scope. Keep each HTML independently playable.
 3. Run `node checks.cjs Drift-Line-v0.015.html` from the project folder for the next release. Carry the existing checks forward and cover the approved change. Verify desktop and mobile for layout changes, and report anything unverified.
 4. Update the version history. Archive the matching playable file, checks, and both project docs in `archive/Drift-Line-v0.015.zip`. Extract to a separate folder, compare the playable file, and rerun the checks from that folder.
-5. Link the playable HTML and ZIP in the handoff to the user. Record playtest acceptance only after the user provides it.
+5. Present the playable HTML download in the handoff to the user — the download only. The release package is versioned on GitHub (repo `georgewrightministries-netizen/driftline`) and is not attached in chat unless the user asks for it (user's instruction, 2026-12-12). Record playtest acceptance only after the user provides it.
 
 ## Game state and saves
 
