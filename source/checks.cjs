@@ -1011,3 +1011,70 @@ check("Preview projection matches the real arrival, with and without production"
   assert.equal(rival.owner, 1);
   assert.equal(Math.floor(rival.ships), 23);
 `);
+
+check("Selecting your own station shows its tier and production rate", `
+  start(0);
+  chooseStation(0);
+  const text = get("hint").textContent;
+  assert.match(text, /Your station 1/);
+  assert.ok(text.includes(Math.floor(nodes[0].ships) + " ships"));
+  assert.ok(text.includes("tier " + nodes[0].tier));
+  assert.ok(text.includes("builds " + productionRate(nodes[0]) + "/s"));
+`);
+
+check("Hovering your own station shows its stats without selecting it", `
+  start(0);
+  nodes[0].button.onmouseenter();
+  assert.match(get("hint").textContent, /Your station 1/);
+  assert.equal(selected.size, 0);
+`);
+
+check("Selecting a fleet in flight shows its size, destination and ETA", `
+  start(0);
+  chooseStation(0);
+  chooseStation(1);
+  assert.equal(fleets.length, 1);
+  select(fleets[0]);
+  const text = get("hint").textContent;
+  assert.ok(text.includes("Fleet — " + fleets[0].amount + " ships"));
+  assert.ok(text.includes("Neutral station 2"));
+  assert.match(text, /arrives in ~/);
+`);
+
+check("Selecting a parked fleet reports its size and full-send rule", `
+  start(0);
+  chooseStation(0);
+  const point = (clientX,clientY) => ({clientX,clientY,pointerId:1,button:0,isPrimary:true});
+  map.onclick(point(500,250));
+  assert.equal(fleets.length, 1);
+  for (let tick = 0; tick < 400 && fleets.length; tick++) step(.05);
+  assert.equal(parked.length, 1);
+  select(parked[0]);
+  const text = get("hint").textContent;
+  assert.match(text, /Parked fleet in open space/);
+  assert.ok(text.includes(Math.floor(parked[0].ships) + " ships"));
+  assert.ok(text.includes("sends in full"));
+`);
+
+check("Multi-select summary totals ships and the send share", `
+  start(2);
+  const mine = nodes.filter(node => node.owner === 1);
+  assert.equal(mine.length, 2);
+  const pts = mine.map(node => coordinates(node));
+  const point = (clientX,clientY) => ({clientX,clientY,pointerId:1,button:0,isPrimary:true});
+  const ax = Math.min(pts[0][0],pts[1][0]) - 20, ay = Math.min(pts[0][1],pts[1][1]) - 20;
+  const bx = Math.max(pts[0][0],pts[1][0]) + 20, by = Math.max(pts[0][1],pts[1][1]) + 20;
+  map.events.pointerdown(point(ax,ay));
+  map.events.pointermove(point(bx,by));
+  map.events.pointerup(point(bx,by));
+  assert.equal(selected.size, 2);
+  let total = 0, sending = 0;
+  for (const source of selected) {
+    const n = Math.floor(source.ships);
+    total += n; sending += Math.floor(n * share);
+  }
+  const text = get("hint").textContent;
+  assert.ok(text.includes("2 selected"));
+  assert.ok(text.includes(total + " ships total"));
+  assert.ok(text.includes("that's " + sending + " ships"));
+`);
