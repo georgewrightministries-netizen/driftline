@@ -24,6 +24,6 @@ The unversioned baseline was last verified at the root-level `Driftline.html` du
 - Campaign progress is the highest cleared mission count, stored under `driftline.campaign` in browser local storage. Keep the key and save format compatible. Browsers can isolate storage by local file URL, so progress from a differently named release may not appear when opening files directly. Releases served under the same web origin use the same storage key.
 - The checks run the inline game script in Node.js with a simulated DOM and canvas. They do not replace a browser playtest.
 
-## Queued (user, 2026-12-12 — after waypoint chains)
+## Resolved (user, 2026-12-12)
 
-- **Veyra fullscreen-on-start feels forced.** When the game starts from the Veyra shelf, a forced fullscreen requires an Esc and "feels real funny" (user's words). Cause located 2026-12-12: the game's own `dispatch()` requests document fullscreen on the first dispatch of a session (`fullscreenAttempted`); inside Veyra's frame that takes over the whole screen. Not yet fixed — the user sequenced it after the v0.017 waypoint build. The fix decision (remove entirely, or gate to the standalone/guest copies) is the user's.
+- **Veyra fullscreen-on-start — FIXED in v0.018.** The game's first-dispatch fullscreen request is gated to top-level play (`window.self === window.top`), so embedded play in Veyra never requests it; the standalone file and direct guest page keep it. The user directed the fix and the Veyra mount together after accepting v0.017.

@@ -1155,3 +1155,21 @@ check("Leaving route mode without a launch clears the draft and sends nothing", 
   assert.equal(routeDraft.length, 0);
   assert.equal(fleets.length, 0);
 `);
+
+check("Fullscreen is requested only when the game is top-level, never when embedded", `
+  start(0);
+  window.self = {};
+  window.top = {};
+  fullscreenAttempted = false;
+  chooseStation(0);
+  chooseStation(1);
+  assert.ok(fleets.length >= 1);
+  assert.equal(fullscreenAttempted, false);
+  window.self = window.top;
+  fullscreenAttempted = false;
+  chooseStation(0);
+  chooseStation(1);
+  assert.equal(fullscreenAttempted, true);
+  window.self = undefined;
+  window.top = undefined;
+`);
