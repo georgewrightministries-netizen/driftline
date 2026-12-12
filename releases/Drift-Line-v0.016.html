@@ -1,0 +1,1094 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Driftline v0.016</title>
+<style>
+  * { box-sizing: border-box }
+  :root { color-scheme: dark; --bg:#111619; --panel:#181f22; --line:#303b40; --text:#edf2ed; --muted:#a3b1b4; --mint:#a5f1ca; --red:#ffad91 }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,sans-serif }
+  main { max-width:1140px; margin:auto; padding:32px 24px }
+  header,.toolbar,.board-head,.legend { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap }
+  h1,h2,p { margin:0 }
+  h1 { font-size:clamp(38px,7vw,72px); font-weight:550; letter-spacing:-.075em; line-height:1 }
+  header p,.hint,.legend,small { color:var(--muted) }
+  header p { margin-top:10px }
+  .layout { display:grid; grid-template-columns:220px minmax(0,1fr); gap:20px; margin-top:28px }
+  aside,.board { background:var(--panel); border:1px solid var(--line); border-radius:16px }
+  aside { padding:16px; align-self:start }
+  h2 { font-size:19px; font-weight:600 }
+  #missions { display:grid; gap:7px; margin-top:14px }
+  button,select { font:inherit; color:inherit; background:#222b2e; border:1px solid var(--line); border-radius:8px; padding:7px 11px; cursor:pointer }
+  button:hover:enabled,select:hover { border-color:var(--mint) }
+  button:focus-visible,select:focus-visible { outline:2px solid white; outline-offset:2px }
+  button:disabled { opacity:.48; cursor:default }
+  button[aria-current="true"],button[aria-pressed="true"] { border-color:var(--mint); color:var(--mint) }
+  #missions button { text-align:left; display:flex; align-items:center; justify-content:space-between; gap:6px }
+  .board { overflow:hidden }
+  .board-head,.toolbar,.hint { padding:13px 17px }
+  .field { position:relative; isolation:isolate; overflow:hidden; background:radial-gradient(ellipse at 50% 48%,#233033,#101719 76%); border-block:1px solid var(--line) }
+  #map { position:relative; height:clamp(300px,53vw,470px) }
+  canvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:1 }
+  .node { position:absolute; width:max(44px,var(--planet-ring)); height:max(44px,var(--planet-ring)); padding:0; border:0; background:transparent; border-radius:50%; transform:translate(-50%,-50%) scale(var(--planet-scale,1)) }
+  .node::before,.node::after { content:""; position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); border-radius:50% }
+  .node::before { width:var(--planet-core); height:var(--planet-core); background:var(--owner); box-shadow:0 0 13px var(--owner) }
+  .node.neutral::before { opacity:.56 }
+  .node.hub::after { width:var(--planet-ring); height:var(--planet-ring); border:1px solid var(--owner); opacity:.48 }
+  .node:hover:enabled::after,.node.selected::after { width:var(--planet-ring); height:var(--planet-ring); border:1px solid var(--owner); opacity:1 }
+  .node.selected { outline:1px dashed var(--owner) }
+  .toolbar { justify-content:flex-start }
+  .toolbar .actions { display:flex; gap:7px; flex-wrap:wrap; margin-left:auto }
+  .toolbar-control { display:inline-flex; align-items:center; gap:7px }
+  .hint { border-top:1px solid var(--line); font-size:13px; min-height:47px }
+  .legend { justify-content:flex-start; font-size:12px }
+  .legend span::before { content:""; display:inline-block; margin-right:6px; width:7px; height:7px; border-radius:50%; background:var(--dot) }
+  .overlay { position:absolute; inset:0; display:grid; place-content:center; text-align:center; padding:18px; background:#111619db; z-index:3 }
+  .overlay[hidden] { display:none }
+  .overlay p { margin:8px 0 16px; color:var(--muted) }
+  .overlay h2 { font-size:30px }
+  main { max-width:none; height:100dvh; padding:0; display:flex; flex-direction:column }
+  header { padding:10px 16px }
+  header h1 { font-size:28px }
+  .layout { flex:1; min-height:0; display:flex; margin:0; position:relative }
+  .board { display:flex; flex-direction:column; width:100%; border-radius:0 }
+  .field { flex:1; min-height:0 }
+  #map { height:100%; cursor:crosshair; touch-action:none; user-select:none; overflow:clip }
+  #map-world { position:absolute; inset:0; transform-origin:0 0 }
+  .selection-box { position:absolute; border:1px solid var(--mint); background:#a5f1ca23; pointer-events:none; z-index:2 }
+  aside { position:absolute; right:12px; top:52px; width:min(275px,calc(100% - 24px)); max-height:calc(100% - 64px); overflow:auto; overscroll-behavior:contain; z-index:2 }
+  aside[hidden] { display:none }
+  .fleet-marker { position:absolute; transform:translate(-50%,-50%); min-width:30px; min-height:30px; padding:0; border:1px solid transparent; background:transparent }
+  .fleet-marker.selected { border:1px dashed var(--mint) }
+  @media(max-width:700px) {
+    main { padding:20px 12px }
+    .layout { grid-template-columns:1fr; gap:12px; margin-top:18px }
+    aside { order:2 }
+    #missions { grid-template-columns:repeat(auto-fit,minmax(135px,1fr)) }
+    .toolbar .actions { margin-left:0 }
+  }
+  @media(max-width:700px) {
+    main { padding:0 }
+    .layout { margin:0 }
+    #missions { grid-template-columns:1fr }
+  }
+</style>
+<main>
+  <header>
+    <h1>Driftline</h1>
+    <button id="campaign-toggle" aria-expanded="false" aria-controls="campaign">Campaign</button>
+  </header>
+  <div class="layout">
+    <aside id="campaign" aria-label="Campaign" hidden>
+      <h2>Campaign</h2>
+      <small id="progress"></small>
+      <div id="missions"></div>
+    </aside>
+    <section class="board" aria-labelledby="mission">
+      <div class="board-head">
+        <h2 id="mission"></h2>
+        <div class="legend">
+          <span style="--dot:var(--mint)">You</span>
+          <span id="coral-legend" style="--dot:var(--red)">Rival</span>
+          <span id="azure-legend" style="--dot:#8dbdff" hidden>Azure</span>
+          <span id="gold-legend" style="--dot:#efcf80" hidden>Gold</span>
+          <span style="--dot:#a0adb3">Neutral</span>
+        </div>
+      </div>
+      <div class="field">
+        <div id="map"><div id="map-world"></div><canvas aria-hidden="true"></canvas></div>
+        <div class="overlay" id="overlay" hidden>
+          <div>
+            <h2 id="overlay-title"></h2>
+            <p id="overlay-detail"></p>
+            <button id="overlay-action"></button>
+          </div>
+        </div>
+      </div>
+      <div class="toolbar">
+        <span>Send</span>
+        <button data-share=".25" aria-pressed="false">25%</button>
+        <button data-share=".5" aria-pressed="true">50%</button>
+        <button data-share="1" aria-pressed="false">All</button>
+        <div class="actions">
+          <label class="toolbar-control" for="speed">Speed
+            <select id="speed">
+              <option value="1" selected>1×</option>
+              <option value="1.5">1.5×</option>
+              <option value="2">2×</option>
+              <option value="2.5">2.5×</option>
+            </select>
+          </label>
+          <label class="toolbar-control" for="difficulty">Difficulty
+            <select id="difficulty" title="Applies on mission start or restart">
+              <option value="easy" selected>Easy</option>
+              <option value="normal">Normal</option>
+              <option value="hard">Hard</option>
+            </select>
+          </label>
+          <button id="fit-map">Fit map</button>
+          <button id="pause">Pause</button>
+          <button id="restart">Restart</button>
+        </div>
+      </div>
+      <p class="hint" id="hint" role="status"></p>
+    </section>
+  </div>
+</main>
+<script>
+  "use strict";
+  // Nodes are [x%, y%, owner, ships, hub]. Owners 2–4 are independent rivals.
+  const campaign = [
+    {name:"Quiet Reach", interval:5, nodes:[[15,50,1,28],[37,25,0,7,1],[39,73,0,5],[64,50,0,10],[85,50,2,12]]},
+    {name:"Glass Narrows", interval:4.5, nodes:[[12,51,1,32,1],[32,27,0,8],[32,75,0,8],[50,51,0,14,1],[69,24,0,8],[69,76,0,8],[88,51,2,17]]},
+    {name:"Two Horizons", interval:3.8, nodes:[[13,25,1,17],[13,75,1,17],[37,26,0,9],[37,74,0,10,1],[63,25,0,10,1],[63,75,0,9],[87,25,2,14],[87,75,2,16]]},
+    {name:"The Long Arc", interval:3.5, nodes:[[13,55,1,29],[29,22,0,8],[29,81,0,10,1],[50,36,0,12,1],[50,69,0,9],[71,21,2,12],[71,81,0,11],[87,55,2,17,1]]},
+    {name:"Umbra Gate", interval:3.1, nodes:[[12,51,1,30,1],[30,21,0,10],[30,51,0,12],[30,81,0,10],[50,34,0,15,1],[50,68,0,13,1],[70,21,2,10],[70,51,0,12],[70,81,2,10],[88,51,2,22,1]]}
+  ];
+  const expansion = [
+    // Name, number of planets, number of rivals.
+    ["Beacon Drift",6,1],["Slate Passage",6,1],["Pearl Crossing",7,1],
+    ["Lantern Spur",7,1],["Outer Shoal",7,1],["Quiet Divide",8,1],
+    ["Ash Channel",8,1],["Shiver Basin",8,1],["Mirror Banks",9,1],["Cinder Well",9,1],
+    ["Far Harbors",11,1],["Frost Meridian",11,1],["Dawn Reservoir",12,1],
+    ["Border Fires",12,2],["Copper Verge",13,2],["Riven Basin",13,2],
+    ["Lantern Belt",14,2],["Pale Junction",14,2],["Broken Meridian",15,2],
+    ["Hollow Reach",15,2],["Sable Estuary",16,2],["Iron Shoals",16,2],
+    ["Opal Trench",17,2],["North of Ember",17,2],["The Braided Dark",18,2],
+    ["Bastion Fields",19,2],["Sundown Divide",19,2],["Amber Front",20,2],
+    ["Salt Horizon",20,2],["Three Beacons",21,3],["Nightwater",21,3],
+    ["Riven Crown",22,3],["Longwatch",22,3],["Silent Alloy",23,3],
+    ["Ember Estuary",23,3],["Blackglass",24,3],["Chalk Meridian",24,3],
+    ["Sundial Reach",25,3],["The Last Narrows",25,3],["Beacon Ring",25,3],
+    ["Furnace Basin",26,3],["Crown of Cinders",26,3],["Seven Harbors",27,3],
+    ["The Hollow Crown",28,3],["Driftline Crossing",28,3]
+  ];
+  campaign.push(...expansion.map(([name,size,rivals], index) => buildMission(name,size,rivals,index)));
+
+  function buildMission(name, size, rivals, index) {
+    // Each mission has a fixed seed so a saved unlock always leads to the same map.
+    let seed = (index+1)*15823;
+    const random = () => {
+      seed = (Math.imul(seed,1664525)+1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const columns = Math.min(6,Math.ceil(Math.sqrt(size*1.2)));
+    const rows = Math.ceil(size/columns);
+    const mirrorX = index % 3 === 1;
+    const mirrorY = index % 4 >= 2;
+    const points = Array.from({length:columns*rows},(_,cell) => {
+      const col = cell % columns;
+      const row = Math.floor(cell/columns);
+      const x = 11 + col*78/(columns-1) + (random()-.5)*2.5;
+      const y = 14 + row*72/(rows-1) + (random()-.5)*3;
+      return [mirrorX ? 100-x : x,mirrorY ? 100-y : y];
+    });
+    const cornerBases = [[12,16],[88,84],[88,16],[12,84]];
+    const bases = rivals === 1 ? [[12,50],[88,50]] : cornerBases.slice(0,rivals+1);
+    const finale = Math.max(0,index-39);
+    const takeNearest = (x,y) => {
+      const index = points.reduce((best,point,i) =>
+        Math.hypot(point[0]-x,point[1]-y) < Math.hypot(points[best][0]-x,points[best][1]-y) ? i : best,0);
+      return points.splice(index,1)[0];
+    };
+    const nodes = bases.map(([x,y],index) =>
+      [...takeNearest(mirrorX ? 100-x : x,mirrorY ? 100-y : y),index+1,index === 0 ? 27 : 15+2*finale,1]);
+    const playerHome = nodes[0];
+    for (let extra = 0; extra < (size >= 24 ? 3 : size >= 16 ? 2 : size >= 11 ? 1 : 0); extra++) {
+      nodes.push([...takeNearest(playerHome[0],playerHome[1]),1,extra === 0 ? 20 : 16,extra === 0 ? 1 : 0]);
+    }
+    if (size >= 21) {
+      for (const home of nodes.slice(1,rivals+1)) {
+        nodes.push([...takeNearest(home[0],home[1]),home[2],12+finale,0]);
+      }
+    }
+    while (nodes.length < size) {
+      const [x,y] = points.splice(Math.floor(random()*points.length),1)[0];
+      const nearPlayer = Math.hypot(x-playerHome[0],y-playerHome[1]) < 34;
+      nodes.push([x,y,0,(nearPlayer ? 4 : 7)+Math.floor(random()*(nearPlayer ? 5 : 10)),random() < .28 ? 1 : 0]);
+    }
+    return {name,interval:Math.max(3.4,5.6-index*.05),nodes};
+  }
+
+  const colors = ["#a0adb3","#a5f1ca","#ffad91","#8dbdff","#efcf80"];
+  const labels = ["Neutral","Your","Coral","Azure","Gold"];
+  const get = id => document.getElementById(id);
+  const map = get("map");
+  const world = get("map-world");
+  const canvas = map.querySelector("canvas");
+  const ctx = canvas.getContext("2d");
+  const shares = [...document.querySelectorAll("[data-share]")];
+  const instruction = "Select units by click or drag, then click to send them. Holding ships at a planet grows it and speeds up production.";
+  const interceptRadius = 2;
+  const gameplaySpeed = .2;
+  let speedMultiplier = 1;
+  const difficulties = {
+    easy:{openingIntervals:3,attackIntervals:3,attackShare:.50},
+    normal:{openingIntervals:2,attackIntervals:2,attackShare:.62},
+    hard:{openingIntervals:0,attackIntervals:0,attackShare:.72}
+  };
+  let nextDifficulty = "easy";
+  let difficulty, rivalOwners, attackDecisions;
+  const upgradeThresholds = [30,55,80];
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  let completed = 0;
+  try {
+    const saved = Number(localStorage.getItem("driftline.campaign"));
+    if (Number.isInteger(saved)) completed = Math.max(0, Math.min(saved, campaign.length));
+  } catch {}
+  let missionIndex, nodes, fleets, parked, phase, aiClock, share = .5;
+  let orbitTime = 0, planetScale = 1;
+  let selected = new Set();
+  let drag = null, suppressClick = false;
+  let rightPan = null;
+  const touches = new Map();
+  const view = {zoom:1,x:0,y:0};
+  let fullscreenAttempted = false;
+  let width = 0, height = 0, pixelRatio;
+  const coordinates = node => [node.x * width / 100, node.y * height / 100];
+  const selectionBox = document.createElement("div");
+  selectionBox.className = "selection-box";
+  selectionBox.hidden = true;
+  selectionBox.setAttribute("aria-hidden", "true");
+  map.append(selectionBox);
+
+  function showCampaign() {
+    get("progress").textContent = completed + " / " + campaign.length + " cleared";
+    get("missions").replaceChildren(...campaign.map(({name}, index) => {
+      const button = document.createElement("button");
+      const mark = document.createElement("small");
+      button.textContent = String(index+1).padStart(2,"0") + " " + name;
+      mark.textContent = index < completed ? "✓" : index > completed ? "Locked" : "";
+      button.append(mark);
+      button.disabled = index > completed;
+      button.setAttribute("aria-current", String(index === missionIndex));
+      button.onclick = () => {
+        if (index > completed) return;
+        start(index);
+        setCampaignOpen(false);
+      };
+      return button;
+    }));
+  }
+
+  function start(index) {
+    orbitTime = 0;
+    missionIndex = index;
+    const mission = campaign[index];
+    fleets = [];
+    parked = [];
+    selected.clear();
+    cancelDrag();
+    setView(1,0,0);
+    phase = "ready";
+    aiClock = mission.interval;
+    difficulty = difficulties[nextDifficulty];
+    rivalOwners = [...new Set(mission.nodes.map(node => node[2]).filter(owner => owner >= 2))];
+    attackDecisions = new Map(rivalOwners.map(owner => [owner,Math.max(0,difficulty.openingIntervals-1)]));
+    get("coral-legend").textContent = rivalOwners.length === 1 ? "Rival" : "Coral";
+    get("azure-legend").hidden = !rivalOwners.includes(3);
+    get("gold-legend").hidden = !rivalOwners.includes(4);
+    get("mission").textContent = mission.name;
+    get("overlay").hidden = true;
+    get("pause").textContent = "Pause";
+    get("pause").disabled = true;
+    get("hint").textContent = instruction + " The clock starts with your first dispatch.";
+    world.replaceChildren();
+    nodes = mission.nodes.map(([x,y,owner,ships,hub], id) => {
+      const button = document.createElement("button");
+      button.className = "node" + (hub ? " hub" : "");
+      button.style.left = x + "%";
+      button.style.top = y + "%";
+      button.onclick = event => {
+        event.stopPropagation();
+        chooseStation(id);
+      };
+      button.onmouseenter = () => showStationInfo(nodes[id]);
+      button.onfocus = () => showStationInfo(nodes[id]);
+      world.append(button);
+      const node = {x,y,owner,ships,hub,button,id};
+      setPlanetTier(node, owner ? earnedTier(ships) : 1);
+      return node;
+    });
+    showCampaign();
+    updateNodes();
+  }
+
+  function send(source, target, amount) {
+    if (amount < 1) return false;
+    source.ships -= amount;
+    const departure = source.tier === undefined ? null : {
+      id:source.id, tier:source.tier, hub:source.hub,
+      firstShip:Math.floor(source.ships), time:orbitTime
+    };
+    launch(source, target, amount, source.owner, departure);
+    return true;
+  }
+
+  function launch(origin, target, amount, owner, departure = null) {
+    const source = {x:origin.x,y:origin.y};
+    const distance = Math.hypot(source.x - target.x, source.y - target.y);
+    const duration = Math.max(.05, distance / 20);
+    fleets.push({source,target,amount,owner,remaining:duration,duration,departure});
+  }
+
+  function fleetPosition(fleet) {
+    const {source,target,remaining,duration} = fleet;
+    const progress = 1 - remaining / duration;
+    return {x:source.x + (target.x-source.x)*progress, y:source.y + (target.y-source.y)*progress};
+  }
+
+  function hasOtherSelection(target) {
+    return selected.size > Number(selected.has(target));
+  }
+
+  function chooseStation(id) {
+    if (phase !== "ready" && phase !== "running") return;
+    const target = nodes[id];
+    if (hasOtherSelection(target)) {
+      dispatch(target);
+    } else if (target.owner === 1) {
+      select(target);
+    }
+  }
+
+  function select(source) {
+    if (phase !== "ready" && phase !== "running") return;
+    setSelection(selected.has(source) ? [] : [source]);
+  }
+
+  function setSelection(sources) {
+    selected = new Set(sources);
+    get("hint").textContent = selected.size ? selectionSummary([...selected]) : instruction;
+    updateNodes();
+  }
+
+  function dispatch(target, destination = target) {
+    if (!selected.size || (phase !== "ready" && phase !== "running")) return;
+    let dispatched = false;
+    const redirected = new Set();
+    for (const source of selected) {
+      if (source === destination) continue;
+      if (source.duration !== undefined) {
+        launch(fleetPosition(source), target, source.amount, source.owner);
+        redirected.add(source);
+        dispatched = true;
+        continue;
+      }
+      const amount = Math.floor(Math.floor(source.ships) * (source.parked ? 1 : share));
+      dispatched = send(source, target, amount) || dispatched;
+    }
+    if (!dispatched) {
+      get("hint").textContent = "Too few ships. Raise the send percentage or select a larger fleet.";
+      return;
+    }
+    if (!fullscreenAttempted) {
+      fullscreenAttempted = true;
+      document.documentElement.requestFullscreen?.()?.catch(() => {});
+    }
+    fleets = fleets.filter(fleet => !redirected.has(fleet));
+    for (const group of parked) {
+      if (group.ships === 0) group.button.remove();
+    }
+    parked = parked.filter(group => group.ships > 0);
+    phase = "running";
+    get("pause").disabled = false;
+    setSelection([]);
+  }
+
+  function stationName(node) {
+    const label = node.owner === 2 && rivalOwners.length === 1 ? "Rival" : labels[node.owner];
+    return label + " station " + (node.id + 1);
+  }
+
+  function previewParts(target) {
+    const parts = [];
+    const add = (amount, time) => { if (amount >= 1) parts.push({amount, time}); };
+    for (const fleet of fleets) {
+      if (fleet.owner === 1 && fleet.target === target && !selected.has(fleet)) add(fleet.amount, fleet.remaining);
+    }
+    for (const source of selected) {
+      if (source === target) continue;
+      if (source.duration !== undefined) {
+        const pos = fleetPosition(source);
+        add(source.amount, Math.max(.05, Math.hypot(pos.x - target.x, pos.y - target.y) / 20));
+      } else {
+        add(Math.floor(Math.floor(source.ships) * (source.parked ? 1 : share)),
+          Math.max(.05, Math.hypot(source.x - target.x, source.y - target.y) / 20));
+      }
+    }
+    return parts.sort((a, b) => a.time - b.time);
+  }
+
+  function projectAttack(target) {
+    const parts = previewParts(target);
+    let garrison = target.ships, captured = false, survivors = 0, time = 0;
+    for (const part of parts) {
+      if (!captured && target.owner !== 0) {
+        garrison = Math.min(99, garrison + productionRate(target) * (part.time - time));
+      }
+      time = part.time;
+      if (captured) { survivors += part.amount; continue; }
+      const defenders = Math.floor(garrison);
+      if (part.amount > defenders) { captured = true; survivors = part.amount - defenders; }
+      else garrison -= part.amount;
+    }
+    return {total: parts.reduce((sum, part) => sum + part.amount, 0),
+      captured, survivors, garrison: Math.floor(garrison)};
+  }
+
+  function showPreview(target) {
+    if (phase !== "ready" && phase !== "running") return;
+    const name = stationName(target);
+    const projection = projectAttack(target);
+    if (!selected.size && !projection.total) {
+      const needed = Math.floor(target.ships) + 1;
+      get("hint").textContent = target.owner === 0
+        ? "Scout — " + name + ": garrison " + Math.floor(target.ships) + ", tier " + target.tier +
+          ". Needs " + needed + "+ ships to capture."
+        : "Scout — " + name + ": garrison " + Math.floor(target.ships) + ", tier " + target.tier +
+          ", builds " + productionRate(target) + "/s. Needs " + needed + "+ ships to capture now.";
+      return;
+    }
+    if (!projection.total) {
+      get("hint").textContent = "Preview — too few ships. Raise the send percentage or select a larger fleet.";
+      return;
+    }
+    get("hint").textContent = projection.captured
+      ? "Preview — your " + projection.total + " → " + name + ": captures with ~" + projection.survivors +
+        " to spare. An interception on the way could change this."
+      : "Preview — your " + projection.total + " → " + name + ": falls short; it would still hold ~" +
+        projection.garrison + " ships. An interception on the way could change this.";
+  }
+
+  function describeSource(source) {
+    if (source.duration !== undefined) {
+      const dest = source.target.id !== undefined ? stationName(source.target) : "open space";
+      return "Fleet — " + source.amount + " ships → " + dest + " · arrives in ~" + source.remaining.toFixed(1) + "s";
+    }
+    if (source.parked) {
+      const home = nodes.find(node => node.x === source.x && node.y === source.y);
+      return (home ? "Parked fleet at " + stationName(home) : "Parked fleet in open space") + " — " +
+        Math.floor(source.ships) + " ships · sends in full when dispatched";
+    }
+    return stationName(source) + (source.hub ? " (hub)" : "") + " — " + Math.floor(source.ships) +
+      " ships · tier " + source.tier + " · builds " + productionRate(source) + "/s";
+  }
+
+  function selectionSummary(sources) {
+    if (sources.length === 1) return describeSource(sources[0]) + ". Click a destination to dispatch.";
+    let total = 0, sending = 0;
+    for (const source of sources) {
+      if (source.duration !== undefined) { total += source.amount; sending += source.amount; }
+      else if (source.parked) { const n = Math.floor(source.ships); total += n; sending += n; }
+      else { const n = Math.floor(source.ships); total += n; sending += Math.floor(n * share); }
+    }
+    return sources.length + " selected — " + total + " ships total · at " + Math.round(share * 100) +
+      "% send, that's " + sending + " ships. Click a destination to dispatch.";
+  }
+
+  function showStationInfo(node) {
+    if (node.owner !== 1) { showPreview(node); return; }
+    if (phase !== "ready" && phase !== "running") return;
+    get("hint").textContent = describeSource(node) + ".";
+  }
+
+  function updateNodes() {
+    for (const node of [...nodes, ...parked]) {
+      const {button,owner,hub,id} = node;
+      button.style.setProperty("--owner", colors[owner]);
+      button.classList.toggle("neutral", owner === 0);
+      button.classList.toggle("selected", selected.has(node));
+      button.setAttribute("aria-pressed", String(selected.has(node)));
+      const label = owner === 2 && rivalOwners.length === 1 ? "Rival" : labels[owner];
+      const name = node.parked ? "Parked fleet" : label + " station " + (id + 1) + (hub ? ", hub" : "");
+      button.setAttribute("aria-label", name);
+      if (node.parked) {
+        const size = formation(Math.floor(node.ships)).size + 8;
+        button.style.width = size + "px";
+        button.style.height = size + "px";
+      }
+    }
+  }
+
+  function rivalMove(owner = 2) {
+    const waiting = attackDecisions.get(owner);
+    const canAttackPlayer = waiting === 0;
+    attackDecisions.set(owner,Math.max(0,waiting-1));
+    let best;
+    for (const source of nodes) {
+      if (source.owner !== owner) continue;
+      for (const target of nodes) {
+        if (target === source) continue;
+        const attackingPlayer = target.owner === 1;
+        if (attackingPlayer && !canAttackPlayer) continue;
+        const amount = Math.floor(source.ships * (attackingPlayer ? difficulty.attackShare : .72));
+        if (amount < 5) continue;
+        const distance = Math.hypot(source.x - target.x, source.y - target.y);
+        const allies = fleets.filter(fleet => fleet.target === target && fleet.owner === owner)
+          .reduce((sum, fleet) => sum + fleet.amount, 0);
+        const hostile = target.owner !== 0 && target.owner !== owner;
+        const defense = Math.floor(target.ships + (hostile ? productionRate(target) * distance / 20 : 0));
+        const front = nodes.some(node => node.owner !== owner && Math.hypot(node.x-target.x,node.y-target.y) < 35);
+        const score = target.owner === owner
+          ? (front ? 12 - target.ships - allies : -1)
+          : (allies <= defense && amount + allies > defense ? 25 + (target.hub ? 9 : 0) + (hostile ? 7 : 0) - distance / 5 : -1);
+        if (score > 0 && (!best || score > best.score)) best = {source,target,amount,score};
+      }
+    }
+    if (best) {
+      if (best.target.owner === 1) attackDecisions.set(owner,Math.max(0,difficulty.attackIntervals-1));
+      send(best.source, best.target, best.amount);
+    }
+  }
+
+  function setPlanetTier(node, tier) {
+    node.tier = tier;
+    node.button.style.setProperty("--planet-core", 14*tier + "px");
+    node.button.style.setProperty("--planet-ring", (14*tier+14) + "px");
+  }
+
+  function earnedTier(ships) {
+    for (let index = upgradeThresholds.length-1; index >= 0; index--) {
+      if (ships >= upgradeThresholds[index]) return index+2;
+    }
+    return 1;
+  }
+
+  function addStationShips(node, amount) {
+    node.ships += amount;
+    const tier = earnedTier(node.ships);
+    if (tier > node.tier) setPlanetTier(node, tier);
+  }
+
+  function productionRate(node) {
+    return node.tier * (node.hub ? 2 : 1);
+  }
+
+  function arrive({target,owner,amount}) {
+    if (target.openSpace) {
+      let group = parked.find(fleet => fleet.owner === owner && Math.hypot(fleet.x-target.x,fleet.y-target.y) < 4);
+      if (!group) {
+        const button = document.createElement("button");
+        button.className = "fleet-marker";
+        button.style.left = target.x + "%";
+        button.style.top = target.y + "%";
+        group = {x:target.x,y:target.y,owner,ships:0,parked:true,button};
+        parked.push(group);
+        button.onclick = event => {
+          event.stopPropagation();
+          if (hasOtherSelection(group)) dispatch({x:group.x,y:group.y,openSpace:true}, group);
+          else select(group);
+        };
+        world.append(button);
+      }
+      group.ships += amount;
+      updateNodes();
+      return;
+    }
+    if (target.owner === owner) {
+      addStationShips(target, amount);
+      return;
+    }
+    const defenders = Math.floor(target.ships);
+    if (amount > defenders) {
+      target.owner = owner;
+      target.ships = amount - defenders;
+      setPlanetTier(target, earnedTier(target.ships));
+    } else {
+      target.ships -= amount;
+    }
+  }
+
+  function finish(won) {
+    phase = "finished";
+    setSelection([]);
+    cancelDrag();
+    get("pause").disabled = true;
+    if (won) {
+      completed = Math.max(completed, missionIndex + 1);
+      try { localStorage.setItem("driftline.campaign", String(completed)); } catch {}
+      showCampaign();
+    }
+    const last = missionIndex === campaign.length - 1;
+    showOverlay(won ? (last ? "Campaign cleared" : "Sector secured") : "Fleet lost",
+      won ? (last ? "All " + campaign.length + " sectors are clear." : "The next sector is unlocked.") : "Your fleet was defeated.",
+      won && !last ? "Next mission" : "Replay", () => start(won && !last ? missionIndex + 1 : missionIndex));
+  }
+
+  function step(dt) {
+    for (const node of nodes) {
+      if (node.owner && node.ships < 99) {
+        addStationShips(node, Math.min(99-node.ships, dt*productionRate(node)));
+      }
+    }
+    resolveInterceptions(dt);
+    const arrivals = fleets.filter(fleet => (fleet.remaining -= dt) <= 0);
+    arrivals.sort((a,b) => a.remaining - b.remaining).forEach(arrive);
+    fleets = fleets.filter(fleet => fleet.remaining > 0);
+    const remainingSelection = [...selected].filter(source =>
+      source.owner === 1 && !arrivals.includes(source) && (source.amount ?? (source.parked ? source.ships : 1)) > 0);
+    if (remainingSelection.length !== selected.size) {
+      setSelection(remainingSelection);
+    }
+    const alive = owner => nodes.some(node => node.owner === owner) ||
+      fleets.some(fleet => fleet.owner === owner && !fleet.target.openSpace);
+    if (!alive(1) || !rivalOwners.some(alive)) {
+      finish(alive(1));
+      return;
+    }
+    aiClock -= dt;
+    if (aiClock <= 0) {
+      for (const owner of rivalOwners) rivalMove(owner);
+      aiClock += campaign[missionIndex].interval;
+    }
+  }
+
+  function combatTrack(group, dt) {
+    if (group.parked) return {group, x:group.x, y:group.y, vx:0, vy:0, until:dt};
+    const {x,y} = fleetPosition(group);
+    return {
+      group, x, y,
+      vx:(group.target.x - group.source.x) / group.duration,
+      vy:(group.target.y - group.source.y) / group.duration,
+      until:Math.min(dt, group.remaining)
+    };
+  }
+
+  function contactTime(a, b) {
+    const dx = a.x - b.x;
+    const dy = a.y - b.y;
+    const vx = a.vx - b.vx;
+    const vy = a.vy - b.vy;
+    const separation = dx*dx + dy*dy - interceptRadius*interceptRadius;
+    if (separation <= 0) return 0;
+    const speedSquared = vx*vx + vy*vy;
+    const approach = dx*vx + dy*vy;
+    const discriminant = approach*approach - speedSquared*separation;
+    if (speedSquared === 0 || approach >= 0 || discriminant < 0) return Infinity;
+    return separation / (-approach + Math.sqrt(discriminant));
+  }
+
+  function resolveInterceptions(dt) {
+    const tracks = [...fleets,...parked].sort((a,b) => a.owner-b.owner).map(group => combatTrack(group,dt));
+    const contacts = [];
+    for (let i = 0; i < tracks.length; i++) {
+      const a = tracks[i];
+      for (let j = i+1; j < tracks.length; j++) {
+        const b = tracks[j];
+        if (a.group.owner === b.group.owner) continue;
+        const time = contactTime(a, b);
+        if (time > Math.min(a.until,b.until)) continue;
+        if (time >= (a.group.remaining ?? Infinity) || time >= (b.group.remaining ?? Infinity)) continue;
+        const x = (a.x + b.x + (a.vx + b.vx)*time) / 2;
+        const y = (a.y + b.y + (a.vy + b.vy)*time) / 2;
+        if (nodes.some(node => Math.hypot(node.x-x,node.y-y) <= interceptRadius)) continue;
+        contacts.push({a:a.group,b:b.group,time});
+      }
+    }
+    if (!contacts.length) return;
+    contacts.sort((a,b) => a.time - b.time);
+    for (const {a,b} of contacts) {
+      const countA = a.parked ? "ships" : "amount";
+      const countB = b.parked ? "ships" : "amount";
+      const loss = Math.min(a[countA],b[countB]);
+      a[countA] -= loss;
+      b[countB] -= loss;
+    }
+    fleets = fleets.filter(fleet => fleet.amount > 0);
+    parked = parked.filter(group => {
+      if (group.ships > 0) return true;
+      group.button.remove();
+      return false;
+    });
+  }
+
+  function showOverlay(title, detail, action, callback) {
+    get("overlay-title").textContent = title;
+    get("overlay-detail").textContent = detail;
+    const button = get("overlay-action");
+    button.textContent = action;
+    button.onclick = callback;
+    get("overlay").hidden = false;
+    button.focus();
+  }
+
+  function togglePause() {
+    if (phase === "paused") {
+      phase = "running";
+      get("overlay").hidden = true;
+      get("pause").textContent = "Pause";
+      get("pause").focus();
+    } else if (phase === "running") {
+      phase = "paused";
+      cancelDrag();
+      get("pause").textContent = "Resume";
+      showOverlay("Paused", "Fleet movement and ship production are on hold.", "Resume", togglePause);
+    }
+  }
+
+  function draw() {
+    if ((window.devicePixelRatio || 1) !== pixelRatio) resizeCanvas();
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.setTransform(pixelRatio*view.zoom,0,0,pixelRatio*view.zoom,
+      pixelRatio*view.x,pixelRatio*view.y);
+    ctx.fillStyle = "#405053";
+    for (let x = 15; x < width; x += 25) {
+      for (let y = 15; y < height; y += 25) ctx.fillRect(x,y,1,1);
+    }
+    for (const node of nodes) drawOrbit(node);
+    for (const group of parked) {
+      const [x,y] = coordinates(group);
+      drawShips(x,y,Math.floor(group.ships),colors[group.owner],-Math.PI/2);
+    }
+    for (const fleet of fleets) drawSwarm(fleet);
+  }
+
+  function drawOrbit(node) {
+    const [x,y] = coordinates(node);
+    const count = Math.floor(node.ships);
+    if (count === 0) return;
+    ctx.fillStyle = colors[node.owner];
+    ctx.beginPath();
+    for (let ship = 0; ship < count; ship++) {
+      const orbit = orbitShip(node,ship);
+      drawShipPath(x+orbit.x,y+orbit.y,1.75*planetScale,Math.cos(orbit.heading),Math.sin(orbit.heading));
+    }
+    ctx.fill();
+  }
+
+  function orbitShip(node,ship) {
+    const innerRadius = (node.hub ? 19 : 17) + 7*(node.tier-1);
+    let ring = 0;
+    let radius = innerRadius;
+    for (; ring < 2; ring++) {
+      const capacity = Math.floor(2*Math.PI*radius/4.5);
+      if (ship < capacity) break;
+      ship -= capacity;
+      radius += 4.5;
+    }
+    const direction = ring % 2 === 0 ? 1 : -1;
+    const phase = orbitTime*direction*9/radius + ring*.65 + node.id*.9;
+    const seed = ship*goldenAngle + ring*1.7 + node.id;
+    const angle = phase + ship*goldenAngle + .17*Math.sin(seed+orbitTime*.9);
+    const distance = (radius+1.5*Math.sin(seed*1.37-orbitTime*.65))*planetScale;
+    return {x:distance*Math.cos(angle),y:distance*Math.sin(angle),heading:angle+direction*Math.PI/2};
+  }
+
+  function drawSwarm(fleet) {
+    const {source,target,owner,amount,departure,duration,remaining} = fleet;
+    const [x,y] = fleetScreenPosition(fleet);
+    const [sx,sy] = coordinates(source);
+    const [tx,ty] = coordinates(target);
+    const heading = Math.atan2(ty-sy,tx-sx);
+    const cos = Math.cos(heading);
+    const sin = Math.sin(heading);
+    const color = colors[owner];
+    const elapsed = duration-remaining;
+    const progress = departure ? Math.min(1,Math.max(
+      Math.min((orbitTime-departure.time)/.95,elapsed/.4),elapsed/(.65*duration))) : 1;
+    if (selected.has(fleet)) {
+      ctx.strokeStyle = color;
+      ctx.beginPath();
+      ctx.arc(x,y,1.45*swarmRadius(amount-1)+5,0,2*Math.PI);
+      ctx.stroke();
+    }
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let ship = 0; ship < amount; ship++) {
+      const spread = swarmRadius(ship);
+      const bearing = goldenAngle * ship;
+      const forward = spread*(1.25+.18*Math.sin(bearing*1.7))*Math.cos(bearing);
+      const side = spread*.72*Math.sin(bearing+.28*Math.sin(bearing));
+      const endX = x+forward*cos-side*sin;
+      const endY = y+forward*sin+side*cos;
+      if (progress === 1) {
+        drawShipPath(endX,endY,1.75,cos,sin);
+        continue;
+      }
+      const orbit = orbitShip(departure,departure.firstShip+ship);
+      const delay = .46*((ship*.61803398875)%1);
+      const u = Math.max(0,(progress-delay)/(1-delay));
+      const blend = u*u*(3-2*u);
+      const lift = 4*blend*(1-blend);
+      const pathX = sx+orbit.x+(endX-sx-orbit.x)*blend+(orbit.x*.32+cos*11)*lift;
+      const pathY = sy+orbit.y+(endY-sy-orbit.y)*blend+(orbit.y*.32+sin*11)*lift;
+      const turn = heading-orbit.heading;
+      const angle = orbit.heading+Math.atan2(Math.sin(turn),Math.cos(turn))*blend;
+      drawShipPath(pathX,pathY,1.75*(planetScale+(1-planetScale)*blend),Math.cos(angle),Math.sin(angle));
+    }
+    ctx.fill();
+  }
+
+  function swarmRadius(index) {
+    return 30*Math.sqrt(index/(index+100));
+  }
+
+  function formation(count) {
+    const columns = Math.ceil(Math.sqrt(count));
+    const spacing = Math.min(4.5, 45 / Math.max(1,columns));
+    return {columns, spacing, size:columns*spacing};
+  }
+
+  function drawShips(x,y,count,color,angle) {
+    if (count === 0) return;
+    const {columns,spacing} = formation(count);
+    const rows = Math.ceil(count / columns);
+    const tip = spacing * .4;
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(angle);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let row = 0; row < rows; row++) {
+      const shipsInRow = Math.min(columns,count-row*columns);
+      for (let column = 0; column < shipsInRow; column++) {
+        const forward = ((rows-1)/2-row)*spacing;
+        const sideways = (column-(shipsInRow-1)/2)*spacing;
+        drawShipPath(forward,sideways,tip);
+      }
+    }
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawShipPath(x,y,tip,cos = 1,sin = 0) {
+    ctx.moveTo(x+tip*cos,y+tip*sin);
+    ctx.lineTo(x-tip*cos+tip*.75*sin,y-tip*sin-tip*.75*cos);
+    ctx.lineTo(x-tip*.55*cos,y-tip*.55*sin);
+    ctx.lineTo(x-tip*cos-tip*.75*sin,y-tip*sin+tip*.75*cos);
+    ctx.closePath();
+  }
+
+  function fleetScreenPosition(fleet) {
+    const [x,y] = coordinates(fleetPosition(fleet));
+    const dx = (fleet.target.x-fleet.source.x)*width;
+    const dy = (fleet.target.y-fleet.source.y)*height;
+    const angle = Math.atan2(dy,dx);
+    return [x-Math.sin(angle)*7,y+Math.cos(angle)*7];
+  }
+
+  function resize() {
+    const previousWidth = width;
+    const previousHeight = height;
+    width = map.clientWidth;
+    height = map.clientHeight;
+    setView(view.zoom, previousWidth ? view.x*width/previousWidth : 0,
+      previousHeight ? view.y*height/previousHeight : 0);
+    planetScale = Math.min(1, width / 450, height / 275);
+    map.style.setProperty("--planet-scale", planetScale);
+    resizeCanvas();
+    draw();
+  }
+
+  function resizeCanvas() {
+    pixelRatio = window.devicePixelRatio || 1;
+    canvas.width = Math.round(width * pixelRatio);
+    canvas.height = Math.round(height * pixelRatio);
+  }
+
+  for (const button of shares) {
+    button.onclick = () => {
+      share = Number(button.dataset.share);
+      for (const option of shares) option.setAttribute("aria-pressed", String(option === button));
+    };
+  }
+  get("pause").onclick = togglePause;
+  get("speed").onchange = event => {
+    speedMultiplier = Number(event.currentTarget.value);
+  };
+  get("difficulty").onchange = event => {
+    nextDifficulty = event.currentTarget.value;
+    get("hint").textContent = "Difficulty changes when you start or restart a mission.";
+  };
+  get("restart").onclick = () => start(missionIndex);
+  get("fit-map").onclick = () => setView(1,0,0);
+  function setCampaignOpen(open) {
+    get("campaign").hidden = !open;
+    get("campaign-toggle").setAttribute("aria-expanded", String(open));
+  }
+  setCampaignOpen(false);
+  get("campaign-toggle").onclick = () => setCampaignOpen(get("campaign").hidden);
+  function setView(zoom,x,y) {
+    view.zoom = zoom;
+    view.x = Math.max(width*(1-zoom),Math.min(0,x));
+    view.y = Math.max(height*(1-zoom),Math.min(0,y));
+    world.style.transform = "translate(" + view.x + "px," + view.y + "px) scale(" + zoom + ")";
+  }
+
+  function zoomBetween(factor,from,to) {
+    const zoom = Math.max(1,Math.min(3,view.zoom*factor));
+    const ratio = zoom / view.zoom;
+    setView(zoom,to[0]-(from[0]-view.x)*ratio,to[1]-(from[1]-view.y)*ratio);
+  }
+
+  function toWorld([x,y]) {
+    return [(x-view.x)/view.zoom,(y-view.y)/view.zoom];
+  }
+
+  function pointerPosition(event,bounded = true) {
+    const bounds = map.getBoundingClientRect();
+    const x = event.clientX-bounds.left;
+    const y = event.clientY-bounds.top;
+    return bounded ? [Math.max(0,Math.min(bounds.width,x)),Math.max(0,Math.min(bounds.height,y))] : [x,y];
+  }
+
+  function dragBounds(event) {
+    const [x,y] = pointerPosition(event);
+    return [Math.min(drag.x,x),Math.min(drag.y,y),Math.max(drag.x,x),Math.max(drag.y,y)];
+  }
+
+  function cancelDrag() {
+    if (drag && map.hasPointerCapture(drag.id)) map.releasePointerCapture(drag.id);
+    drag = null;
+    selectionBox.hidden = true;
+  }
+
+  function touchGeometry() {
+    const [a,b] = touches.values();
+    return {
+      center:[(a[0]+b[0])/2,(a[1]+b[1])/2],
+      distance:Math.hypot(a[0]-b[0],a[1]-b[1])
+    };
+  }
+
+  map.addEventListener("wheel", event => {
+    event.preventDefault();
+    const point = pointerPosition(event);
+    const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1;
+    zoomBetween(Math.exp(-event.deltaY*units/320),point,point);
+  }, {passive:false});
+  map.addEventListener("contextmenu", event => event.preventDefault());
+  map.addEventListener("pointerdown", event => {
+    if (event.pointerType === "mouse" && event.button === 2) {
+      event.preventDefault();
+      cancelDrag();
+      rightPan = {id:event.pointerId,point:pointerPosition(event,false)};
+      map.setPointerCapture(event.pointerId);
+      return;
+    }
+    if (event.pointerType === "touch") {
+      touches.set(event.pointerId,pointerPosition(event,false));
+      if (touches.size > 1) {
+        suppressClick = true;
+        cancelDrag();
+        for (const id of touches.keys()) map.setPointerCapture(id);
+        return;
+      }
+    }
+    if (!event.isPrimary || event.button !== 0 || (phase !== "ready" && phase !== "running")) return;
+    suppressClick = false;
+    const [x,y] = pointerPosition(event);
+    drag = {id:event.pointerId,x,y,active:false};
+  });
+  map.addEventListener("pointermove", event => {
+    const point = pointerPosition(event,false);
+    if (rightPan?.id === event.pointerId) {
+      setView(view.zoom,view.x+point[0]-rightPan.point[0],view.y+point[1]-rightPan.point[1]);
+      rightPan.point = point;
+      return;
+    }
+    if (touches.has(event.pointerId)) {
+      if (touches.size > 1) {
+        const before = touchGeometry();
+        touches.set(event.pointerId,point);
+        const after = touchGeometry();
+        zoomBetween(before.distance ? after.distance/before.distance : 1,before.center,after.center);
+        return;
+      }
+      touches.set(event.pointerId,point);
+    }
+    if (event.pointerId !== drag?.id) return;
+    const [left,top,right,bottom] = dragBounds(event);
+    if (!drag.active && Math.hypot(right-left,bottom-top) < 7) return;
+    if (!drag.active) {
+      drag.active = true;
+      map.setPointerCapture(event.pointerId);
+      selectionBox.hidden = false;
+    }
+    Object.assign(selectionBox.style, {left:left+"px",top:top+"px",width:(right-left)+"px",height:(bottom-top)+"px"});
+  });
+  map.addEventListener("pointerup", event => {
+    endPanPointer(event);
+    if (event.pointerId !== drag?.id) return;
+    if (drag.active) {
+      const [leftPx,topPx,rightPx,bottomPx] = dragBounds(event);
+      const [left,top] = toWorld([leftPx,topPx]);
+      const [right,bottom] = toWorld([rightPx,bottomPx]);
+      const sources = [...nodes,...parked,...fleets].filter(source => {
+        if (source.owner !== 1) return false;
+        const [x,y] = source.duration === undefined ? coordinates(source) : fleetScreenPosition(source);
+        return x >= left && x <= right && y >= top && y <= bottom;
+      });
+      suppressClick = true;
+      if (sources.length) {
+        setSelection(sources);
+      } else {
+        const targets = nodes.filter(node => {
+          if (node.owner === 1) return false;
+          const [x,y] = coordinates(node);
+          return x >= left && x <= right && y >= top && y <= bottom;
+        });
+        if (targets.length) {
+          const centerX = (left + right) / 2, centerY = (top + bottom) / 2;
+          targets.sort((a,b) => Math.hypot(a.x-centerX,a.y-centerY) - Math.hypot(b.x-centerX,b.y-centerY));
+          showPreview(targets[0]);
+        } else {
+          setSelection([]);
+        }
+      }
+    }
+    cancelDrag();
+  });
+  function endPanPointer(event) {
+    touches.delete(event.pointerId);
+    if (rightPan?.id === event.pointerId) rightPan = null;
+  }
+  map.addEventListener("pointercancel", event => {
+    endPanPointer(event);
+    if (event.pointerId === drag?.id) cancelDrag();
+  });
+  map.addEventListener("click", event => {
+    if (!suppressClick || event.detail === 0) return;
+    event.stopImmediatePropagation();
+    event.preventDefault();
+  }, true);
+  map.onclick = event => {
+    const [x,y] = toWorld(pointerPosition(event));
+    dispatch({x:x/width*100,y:y/height*100,openSpace:true});
+  };
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && (selected.size || drag)) {
+      cancelDrag();
+      setSelection([]);
+    }
+    if (event.code === "Space" && !event.target.closest("button,select") && (phase === "running" || phase === "paused")) {
+      event.preventDefault();
+      togglePause();
+    }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && phase === "running") togglePause();
+  });
+  start(Math.min(completed, campaign.length - 1));
+  resize();
+  new ResizeObserver(resize).observe(map);
+  let lastFrame = performance.now();
+  let nextLabels = 0;
+  function frame(now) {
+    const dt = Math.min(.08, (now - lastFrame) / 1000);
+    if (phase === "ready" || phase === "running") orbitTime += dt;
+    if (phase === "running") {
+      step(dt * gameplaySpeed * speedMultiplier);
+      if (now >= nextLabels) {
+        updateNodes();
+        nextLabels = now + 120;
+      }
+    }
+    lastFrame = now;
+    draw();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+</script>
+</html>
