@@ -1078,3 +1078,80 @@ check("Multi-select summary totals ships and the send share", `
   assert.ok(text.includes(total + " ships total"));
   assert.ok(text.includes("that's " + sending + " ships"));
 `);
+
+check("Route mode builds a chain, leaves a garrison, and captures the final stop", `
+  start(0);
+  aiClock = 9999;
+  nodes[0].ships = 60;
+  chooseStation(0);
+  get("route").onclick();
+  assert.equal(routeMode, true);
+  chooseStation(1);
+  chooseStation(3);
+  assert.equal(routeDraft.length, 2);
+  assert.equal(fleets.length, 0);
+  get("route").onclick();
+  assert.equal(routeMode, false);
+  assert.equal(fleets.length, 1);
+  assert.equal(fleets[0].target, nodes[1]);
+  assert.equal(fleets[0].route[0], nodes[3]);
+  for (let tick = 0; tick < 600 && nodes[1].owner !== 1; tick++) step(.05);
+  assert.equal(nodes[1].owner, 1);
+  assert.equal(Math.floor(nodes[1].ships), 1);
+  for (let tick = 0; tick < 600 && fleets.length; tick++) step(.05);
+  assert.equal(nodes[3].owner, 1);
+  assert.equal(Math.floor(nodes[3].ships), 12);
+`);
+
+check("A looping route keeps cycling after the last stop", `
+  start(0);
+  aiClock = 9999;
+  nodes[0].ships = 80;
+  chooseStation(0);
+  get("loop").onclick();
+  assert.equal(loopMode, true);
+  get("route").onclick();
+  chooseStation(1);
+  chooseStation(3);
+  get("route").onclick();
+  assert.equal(fleets.length, 1);
+  assert.equal(fleets[0].loop, true);
+  for (let tick = 0; tick < 1200; tick++) step(.05);
+  assert.equal(nodes[1].owner, 1);
+  assert.equal(nodes[3].owner, 1);
+  assert.ok(fleets.some(fleet => fleet.owner === 1 && fleet.loop), "looping fleet still active");
+  assert.equal(phase, "running");
+`);
+
+check("A route passes through your own station without depositing", `
+  start(0);
+  aiClock = 9999;
+  chooseStation(0);
+  chooseStation(1);
+  for (let tick = 0; tick < 400 && fleets.length; tick++) step(.05);
+  assert.equal(nodes[1].owner, 1);
+  nodes[1].ships = 99;
+  nodes[0].ships = 60;
+  chooseStation(0);
+  get("route").onclick();
+  chooseStation(1);
+  chooseStation(3);
+  get("route").onclick();
+  assert.equal(fleets.length, 1);
+  for (let tick = 0; tick < 1200 && fleets.length; tick++) step(.05);
+  assert.equal(nodes[3].owner, 1);
+  assert.equal(Math.floor(nodes[1].ships), 99);
+`);
+
+check("Leaving route mode without a launch clears the draft and sends nothing", `
+  start(0);
+  chooseStation(0);
+  get("route").onclick();
+  chooseStation(1);
+  assert.equal(routeDraft.length, 1);
+  setSelection([]);
+  get("route").onclick();
+  assert.equal(routeMode, false);
+  assert.equal(routeDraft.length, 0);
+  assert.equal(fleets.length, 0);
+`);
