@@ -921,3 +921,93 @@ if (/function buildMission\(/.test(html)) {
     }
   `);
 }
+
+check("Drag box over an enemy station previews the attack and keeps the selection", `
+  start(0);
+  chooseStation(0);
+  assert.ok(selected.has(nodes[0]));
+  const point = (clientX,clientY) => ({clientX,clientY,pointerId:1,button:0,isPrimary:true});
+  const [tx,ty] = coordinates(nodes[1]);
+  map.events.pointerdown(point(tx-30,ty-30));
+  map.events.pointermove(point(tx+30,ty+30));
+  map.events.pointerup(point(tx+30,ty+30));
+  assert.equal(fleets.length, 0);
+  assert.ok(selected.has(nodes[0]));
+  assert.match(get("hint").textContent, /Preview/);
+`);
+
+check("Hovering an enemy station with a selection shows the preview", `
+  start(0);
+  chooseStation(0);
+  nodes[1].button.onmouseenter();
+  assert.match(get("hint").textContent, /Preview/);
+  assert.equal(fleets.length, 0);
+  assert.ok(selected.has(nodes[0]));
+`);
+
+check("Scout drag with no selection reports the garrison and break-even", `
+  start(0);
+  assert.equal(selected.size, 0);
+  const point = (clientX,clientY) => ({clientX,clientY,pointerId:1,button:0,isPrimary:true});
+  const [tx,ty] = coordinates(nodes[1]);
+  map.events.pointerdown(point(tx-30,ty-30));
+  map.events.pointermove(point(tx+30,ty+30));
+  map.events.pointerup(point(tx+30,ty+30));
+  assert.equal(selected.size, 0);
+  assert.equal(fleets.length, 0);
+  assert.match(get("hint").textContent, /Scout/);
+  assert.ok(get("hint").textContent.includes(String(Math.floor(nodes[1].ships))));
+`);
+
+check("Empty drag over open space still clears the selection", `
+  start(0);
+  chooseStation(0);
+  assert.equal(selected.size, 1);
+  let spot = null;
+  for (let gx = 4; gx <= 96 && !spot; gx += 4) {
+    for (let gy = 4; gy <= 96 && !spot; gy += 4) {
+      if (nodes.every(node => Math.hypot(node.x-gx,node.y-gy) > 9)) spot = [gx,gy];
+    }
+  }
+  assert.ok(spot, "no open spot found");
+  const point = (clientX,clientY) => ({clientX,clientY,pointerId:1,button:0,isPrimary:true});
+  const ax = (spot[0]-3) * width / 100, ay = (spot[1]-3) * height / 100;
+  const bx = (spot[0]+3) * width / 100, by = (spot[1]+3) * height / 100;
+  map.events.pointerdown(point(ax,ay));
+  map.events.pointermove(point(bx,by));
+  map.events.pointerup(point(bx,by));
+  assert.equal(selected.size, 0);
+`);
+
+check("Preview projection matches the real arrival, with and without production", `
+  start(0);
+  aiClock = 9999;
+  nodes[0].ships = 40;
+  nodes[1].ships = 10;
+  chooseStation(0);
+  let projection = projectAttack(nodes[1]);
+  assert.equal(projection.total, 20);
+  assert.equal(projection.captured, true);
+  assert.equal(projection.survivors, 10);
+  chooseStation(1);
+  assert.equal(fleets.length, 1);
+  for (let tick = 0; tick < 400 && fleets.length; tick++) step(.05);
+  assert.equal(nodes[1].owner, 1);
+  assert.equal(Math.floor(nodes[1].ships), 10);
+  const rival = nodes[4];
+  assert.equal(rival.owner, 2);
+  rival.ships = 20.5;
+  rival.hub = false;
+  setPlanetTier(rival, 2);
+  nodes[0].ships = 100;
+  chooseStation(0);
+  projection = projectAttack(rival);
+  assert.equal(projection.total, 50);
+  assert.equal(projection.captured, true);
+  assert.equal(projection.survivors, 23);
+  chooseStation(4);
+  assert.equal(fleets.length, 1);
+  for (let tick = 0; tick < 800 && fleets.length; tick++) step(.05);
+  assert.equal(rival.owner, 1);
+  assert.equal(Math.floor(rival.ships), 23);
+`);

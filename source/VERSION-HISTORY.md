@@ -1,5 +1,12 @@
 # Driftline version history
 
+## v0.015 · 2026-12-12
+
+- **Build approved (design by the user).** An outcome preview joins the game, informational only: one-tap dispatch is unchanged. Drawing the selection box over an enemy or neutral station — the same drag already used to select forces — shows the projected result in the hint line instead of clearing the selection: the real dispatch total (send share, parked fleets in full, in-flight fleets at their redirected arrival times, plus fleets already bound for that station) against the garrison at arrival, with production during flight counted and arrivals resolved in order, 1-for-1 like the real combat. With nothing selected, the same drag scouts the station: garrison, tier, production rate, and the ships needed to capture it. On desktop, hovering or focusing a non-player station shows the same preview. An empty box over open space still clears the selection, exactly as before. Every preview carries the honest caveat that an interception on the way could change the result. No rules, balance, dispatch, or save changes; the save key `driftline.campaign` and its format are untouched, and v0.014 remains the rollback.
+- **Checks.** Thirty-eight repeatable Node.js checks passed locally and from the extracted archive: all 33 prior checks plus five new ones covering the drag preview (selection preserved, nothing dispatched), the hover preview, the scout report, open-space deselect, and preview-versus-reality agreement in stepped simulations with and without production growth. The checks use a simulated DOM — they are not a substitute for the user's playtest.
+- **Playtest status.** Awaiting the user's playtest and separate acceptance. Per the user's standing instruction for this version, it is NOT mounted to Veyra and not pushed as a GitHub release until he has tested it or directs an immediate commit.
+- [Playable HTML](Drift-Line-v0.015.html) · [Archived ZIP](archive/Drift-Line-v0.015.zip)
+
 ## v0.014 · 2026-11-24
 
 - **Build approved.** The campaign grows from five to 50 missions. The first five retain their original starting maps. The 45 new maps have fixed layouts per mission, with small one-rival starts progressing to 28-planet finales with three independent rivals. Rivals capture territory and intercept fleets belonging to other factions. Easy remains the default. The campaign retains its save key and sequential unlocks.
